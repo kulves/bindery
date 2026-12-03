@@ -29,6 +29,7 @@ import { DropZone } from "@/components/drop-zone";
 import { PageStage } from "@/components/page-stage";
 import { addBlank, addSample, addTemplate, rehydrate } from "@/lib/add-pdfs";
 import {
+  downloadBlob,
   downloadBytes,
   getPageCount,
   insertBlankPage,
@@ -38,6 +39,7 @@ import {
   safeFilename,
 } from "@/lib/pdf";
 import { applyHighlights, applyPictures, applyShapes, applySignatures, applyStrokes, applyTextBoxes, fetchPublicIp, formatSignTime, readPageImage, TEXT_COLORS, TEXT_FILLS, TEXT_FONTS, type ShapeKind, type TextBox, type TextColor, type TextFill, type TextFont } from "@/lib/pdf-text";
+import { renderPagePng } from "@/lib/pdf-render";
 import { cn } from "@/lib/utils";
 import { useActiveDoc, useWorkspace } from "@/store/workspace";
 
@@ -132,6 +134,7 @@ export function EditorView() {
   const [color, setColor] = useState<TextColor>("ink");
   const [border, setBorder] = useState<TextColor | "none">("none");
   const [borderWeight, setBorderWeight] = useState(1);
+  const [imageQuality, setImageQuality] = useState<"standard" | "highest">("standard");
   const [penWidth, setPenWidth] = useState(3.2);
   const [zoom, setZoom] = useState(1);
   const [signPaths, setSignPaths] = useState<Array<Array<{ nx: number; ny: number }>>>([]);
@@ -422,7 +425,7 @@ export function EditorView() {
       ? { kind: "draw" as const, paths: signPaths, text: "", ip: signerIp }
       : null;
 
-  async function bake(bytes: Uint8Array) {
+  async function flatten(bytes: Uint8Array) {
     const state = useWorkspace.getState();
     const currentBoxes = state.textBoxes[doc.id] ?? [];
     const currentMarks = state.highlights[doc.id] ?? [];
@@ -437,6 +440,18 @@ export function EditorView() {
     if (currentInk.length) next = await applyStrokes(next, currentInk);
     if (currentStamps.length) next = await applySignatures(next, currentStamps);
     if (currentBoxes.length) next = await applyTextBoxes(next, currentBoxes);
+    return next;
+  }
+
+  async function bake(bytes: Uint8Array) {
+    const state = useWorkspace.getState();
+    const currentBoxes = state.textBoxes[doc.id] ?? [];
+    const currentMarks = state.highlights[doc.id] ?? [];
+    const currentInk = state.strokes[doc.id] ?? [];
+    const currentStamps = state.stamps[doc.id] ?? [];
+    const currentPics = state.pictures[doc.id] ?? [];
+    const currentShapes = state.shapes[doc.id] ?? [];
+    const next = await flatten(bytes);
     if (currentMarks.length) clearHighlights(doc.id);
     if (currentShapes.length) clearShapes(doc.id);
     if (currentPics.length) clearPictures(doc.id);
@@ -505,6 +520,23 @@ export function EditorView() {
     } catch (err) {
       console.error(err);
       toast.error("Couldn’t save that PDF.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onSaveImage() {
+    setBusy(true, imageQuality === "highest" ? "Saving highest image…" : "Saving image…");
+    try {
+      const bytes = await flatten(doc.bytes);
+      const scale = imageQuality === "highest" ? 6 : 2;
+      const blob = await renderPagePng(bytes, page, scale);
+      const name = `${safeFilename(outputName || doc.name)}-page-${page + 1}.png`;
+      downloadBlob(blob, name);
+      toast.success(imageQuality === "highest" ? `Saved ${name} at highest resolution` : `Saved ${name}`);
+    } catch (err) {
+      console.error(err);
+      toast.error("Couldn’t save that image.");
     } finally {
       setBusy(false);
     }
@@ -1208,6 +1240,18 @@ export function EditorView() {
               className="h-7 px-2 text-xs"
             />
           </label>
+          <select
+            aria-label="Image resolution"
+            value={imageQuality}
+            onChange={(event) => setImageQuality(event.target.value === "highest" ? "highest" : "standard")}
+            className="h-7 rounded-md bg-card px-2 text-xs text-foreground shadow-[var(--shadow-border)]"
+          >
+            <option value="standard">Standard image</option>
+            <option value="highest">Highest image</option>
+          </select>
+          <Button className="h-7 shrink-0 px-3 text-xs" variant="outline" disabled={busy} onClick={() => void onSaveImage()}>
+            Save image
+          </Button>
           <Button className="h-7 shrink-0 px-3 text-xs" disabled={busy} onClick={() => void onSave()}>
             Save PDF
           </Button>

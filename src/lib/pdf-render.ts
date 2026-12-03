@@ -87,3 +87,29 @@ export async function renderPageImage(
     await pdf.destroy();
   }
 }
+
+export async function renderPagePng(bytes: Uint8Array, pageIndex: number, scale: number): Promise<Blob> {
+  if (typeof window === "undefined") throw new Error("Images can only be saved in the app window.");
+  const pdfjs = await loadPdfjs();
+  const data = new Uint8Array(bytes.byteLength);
+  data.set(bytes);
+  const pdf = await pdfjs.getDocument({ data, isEvalSupported: false, useSystemFonts: true }).promise;
+  try {
+    const page = await pdf.getPage(pageIndex + 1);
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) throw new Error("Couldn’t draw that page.");
+    canvas.width = Math.max(1, Math.ceil(viewport.width));
+    canvas.height = Math.max(1, Math.ceil(viewport.height));
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    page.cleanup();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("Couldn’t make the image.");
+    return blob;
+  } finally {
+    await pdf.destroy();
+  }
+}
