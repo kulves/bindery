@@ -170,6 +170,7 @@ export function PageStage({
   const [cropFrame, setCropFrame] = useState<{ nx: number; ny: number; nw: number; nh: number; angle: number } | null>(null);
   const cropDrag = useRef<
     | { kind: "rotate" }
+    | { kind: "move"; nx: number; ny: number; nw: number; nh: number; angle: number; clientX: number; clientY: number }
     | { kind: "resize"; handle: Handle; nx: number; ny: number; nw: number; nh: number; angle: number; clientX: number; clientY: number }
     | null
   >(null);
@@ -341,6 +342,14 @@ export function PageStage({
         const cy = bounds.top + (cropFrame.ny + cropFrame.nh / 2) * bounds.height;
         const angle = (Math.atan2(event.clientX - cx, -(event.clientY - cy)) * 180) / Math.PI;
         setCropFrame({ ...cropFrame, angle });
+        return;
+      }
+      if (active.kind === "move") {
+        const bounds = stageRef.current?.getBoundingClientRect();
+        if (!bounds || bounds.width < 1 || bounds.height < 1) return;
+        const nx = Math.min(1 - active.nw, Math.max(0, active.nx + (event.clientX - active.clientX) / bounds.width));
+        const ny = Math.min(1 - active.nh, Math.max(0, active.ny + (event.clientY - active.clientY) / bounds.height));
+        setCropFrame({ nx, ny, nw: active.nw, nh: active.nh, angle: active.angle });
         return;
       }
       const bounds = stageRef.current?.getBoundingClientRect();
@@ -838,6 +847,27 @@ export function PageStage({
               transformOrigin: "center",
             }}
           >
+            <button
+              type="button"
+              aria-label="Move crop"
+              title="Drag to move"
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                event.preventDefault();
+                stageRef.current?.setPointerCapture(event.pointerId);
+                cropDrag.current = {
+                  kind: "move",
+                  nx: cropFrame.nx,
+                  ny: cropFrame.ny,
+                  nw: cropFrame.nw,
+                  nh: cropFrame.nh,
+                  angle: cropFrame.angle,
+                  clientX: event.clientX,
+                  clientY: event.clientY,
+                };
+              }}
+              className="absolute inset-0 cursor-move"
+            />
             <button
               type="button"
               aria-label="Rotate crop"

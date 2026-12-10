@@ -1100,7 +1100,7 @@ export function EditorView() {
         )}
         {cropMode && (
           <p className="rounded-lg bg-secondary px-3 py-1.5 text-xs text-muted-foreground">
-            Drag the area to keep. Turn the handle on top of the box, then click the check.
+            Drag to draw the area, drag the box to move it, turn the handle, then click the check.
           </p>
         )}
         {selectMode && !selected && (
