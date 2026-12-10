@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Circle,
+  Crop,
   FilePlus,
   Hand,
   Highlighter,
@@ -29,6 +30,7 @@ import { DropZone } from "@/components/drop-zone";
 import { PageStage } from "@/components/page-stage";
 import { addBlank, addSample, addTemplate, rehydrate } from "@/lib/add-pdfs";
 import {
+  cropPage,
   downloadBlob,
   downloadBytes,
   getPageCount,
@@ -120,6 +122,7 @@ export function EditorView() {
   const [signMode, setSignMode] = useState(false);
   const [imageMode, setImageMode] = useState(false);
   const [shapeMode, setShapeMode] = useState(false);
+  const [cropMode, setCropMode] = useState(false);
   const [shapeKind, setShapeKind] = useState<ShapeKind>("rect");
   const [shapeWeight, setShapeWeight] = useState(2.5);
   const [handMode, setHandMode] = useState(false);
@@ -599,6 +602,7 @@ export function EditorView() {
               setImageMode(false);
               setHandMode(false);
               setSelectMode(false);
+              setCropMode(false);
               setSelectedId(null);
               setSelectedMarkId(null);
               setSelectedStampId(null);
@@ -621,6 +625,7 @@ export function EditorView() {
               setImageMode(false);
               setHandMode(false);
               setSelectMode(false);
+              setCropMode(false);
               setSelectedId(null);
               setSelectedMarkId(null);
               setSelectedStampId(null);
@@ -643,6 +648,7 @@ export function EditorView() {
               setShapeMode(false);
               setHandMode(false);
               setSelectMode(false);
+              setCropMode(false);
               setSelectedId(null);
               setSelectedMarkId(null);
               setSelectedStampId(null);
@@ -665,6 +671,7 @@ export function EditorView() {
               setImageMode(false);
               setHandMode(false);
               setSelectMode(false);
+              setCropMode(false);
               setSelectedId(null);
               setSelectedMarkId(null);
               setSelectedStampId(null);
@@ -674,6 +681,29 @@ export function EditorView() {
           >
             <Shapes />
             Shapes
+          </ToolButton>
+          <ToolButton
+            label="Crop this page"
+            pressed={cropMode}
+            onClick={() => {
+              setCropMode((on) => !on);
+              setTextMode(false);
+              setHighlightMode(false);
+              setDrawMode(false);
+              setShapeMode(false);
+              setSignMode(false);
+              setImageMode(false);
+              setHandMode(false);
+              setSelectMode(false);
+              setSelectedId(null);
+              setSelectedMarkId(null);
+              setSelectedStampId(null);
+              setSelectedPictureId(null);
+              setSelectedShapeId(null);
+            }}
+          >
+            <Crop />
+            Crop
           </ToolButton>
           <ToolButton
             label="Add a signature"
@@ -687,6 +717,7 @@ export function EditorView() {
               setImageMode(false);
               setHandMode(false);
               setSelectMode(false);
+              setCropMode(false);
               setSelectedId(null);
               setSelectedMarkId(null);
               setSelectedStampId(null);
@@ -709,6 +740,7 @@ export function EditorView() {
               setSignMode(false);
               setHandMode(false);
               setSelectMode(false);
+              setCropMode(false);
               setSelectedId(null);
               setSelectedMarkId(null);
               setSelectedStampId(null);
@@ -731,6 +763,7 @@ export function EditorView() {
               setSignMode(false);
               setImageMode(false);
               setHandMode(false);
+              setCropMode(false);
             }}
           >
             <MousePointer2 />
@@ -748,6 +781,7 @@ export function EditorView() {
               setSignMode(false);
               setImageMode(false);
               setSelectMode(false);
+              setCropMode(false);
               setSelectedId(null);
               setSelectedMarkId(null);
               setSelectedStampId(null);
@@ -1063,6 +1097,11 @@ export function EditorView() {
               />
             )}
           </div>
+        )}
+        {cropMode && (
+          <p className="rounded-lg bg-secondary px-3 py-1.5 text-xs text-muted-foreground">
+            Drag the part of this page you want to keep. Everything outside is removed.
+          </p>
         )}
         {selectMode && !selected && (
           <p className="rounded-lg bg-secondary px-3 py-2 text-sm text-muted-foreground">
@@ -1404,6 +1443,8 @@ export function EditorView() {
               if (selectedPictureId === id) setSelectedPictureId(null);
             }}
             shapeMode={shapeMode}
+            cropMode={cropMode}
+            onCrop={(rect) => void mutate("Cropping…", (bytes) => cropPage(bytes, page, rect))}
             shapes={drawn}
             selectedShapeId={selectedShapeId}
             shapeKind={selectedShape?.kind ?? shapeKind}

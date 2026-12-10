@@ -18,6 +18,7 @@ interface PageStageProps {
   signMode: boolean;
   imageMode: boolean;
   shapeMode: boolean;
+  cropMode: boolean;
   boxes: TextBox[];
   marks: HighlightMark[];
   strokes: Stroke[];
@@ -63,6 +64,7 @@ interface PageStageProps {
   onAddShape: (shape: PageShape) => void;
   onPatchShape: (id: string, patch: Partial<PageShape>) => void;
   onRemoveShape: (id: string) => void;
+  onCrop: (rect: { nx: number; ny: number; nw: number; nh: number }) => void;
 }
 
 type Handle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
@@ -109,6 +111,7 @@ export function PageStage({
   signMode,
   imageMode,
   shapeMode,
+  cropMode,
   boxes,
   marks,
   strokes,
@@ -154,6 +157,7 @@ export function PageStage({
   onAddShape,
   onPatchShape,
   onRemoveShape,
+  onCrop,
 }: PageStageProps) {
   const beginGesture = useWorkspace((s) => s.beginGesture);
   const endGesture = useWorkspace((s) => s.endGesture);
@@ -304,7 +308,7 @@ export function PageStage({
   }
 
   function onStagePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (handMode || (!highlightMode && !shapeMode)) return;
+    if (handMode || (!highlightMode && !shapeMode && !cropMode)) return;
     if (event.target !== event.currentTarget) return;
     const point = pointFromEvent(event);
     if (!point) return;
@@ -345,6 +349,11 @@ export function PageStage({
     const nh = Math.abs(point.ny - origin.ny);
     const reverse = (point.nx - origin.nx) * (point.ny - origin.ny) < 0;
     if (nw < 0.02 && nh < 0.02) return;
+    if (cropMode) {
+      if (nw < 0.04 || nh < 0.04) return;
+      onCrop({ nx, ny, nw, nh });
+      return;
+    }
     if (shapeMode) {
       onAddShape({
         id: crypto.randomUUID(),
@@ -395,7 +404,7 @@ export function PageStage({
 
   function onBoxPointerDown(event: ReactPointerEvent<HTMLDivElement>, box: TextBox) {
     if (handMode) return;
-    if (!textMode && !selectMode && (highlightMode || drawMode || shapeMode || signMode || imageMode)) return;
+    if (!textMode && !selectMode && (highlightMode || drawMode || shapeMode || signMode || imageMode || cropMode)) return;
     if ((event.target as HTMLElement).closest("[data-handle],[data-move],[data-box-action]")) return;
     if ((event.target as HTMLElement).tagName === "TEXTAREA") return;
     event.preventDefault();
@@ -668,7 +677,7 @@ export function PageStage({
           ? "cursor-grab"
           : selectMode
             ? "cursor-default"
-          : highlightMode || signMode || drawMode || imageMode || shapeMode
+          : highlightMode || signMode || drawMode || imageMode || shapeMode || cropMode
           ? "cursor-crosshair"
           : textMode
             ? "cursor-text"
@@ -711,7 +720,20 @@ export function PageStage({
         );
       })}
       {draft && draft.nw > 0 && draft.nh > 0 &&
-        (shapeMode ? (
+        (cropMode ? (
+          <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+            <div
+              className="absolute border-2 border-white"
+              style={{
+                left: `${draft.nx * 100}%`,
+                top: `${draft.ny * 100}%`,
+                width: `${draft.nw * 100}%`,
+                height: `${draft.nh * 100}%`,
+                boxShadow: "0 0 0 9999px rgba(16, 24, 32, 0.55)",
+              }}
+            />
+          </div>
+        ) : shapeMode ? (
           <div
             className="pointer-events-none absolute z-10"
             style={{

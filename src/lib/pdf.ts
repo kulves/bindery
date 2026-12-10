@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
 import JSZip from "jszip";
+import { loadPdfjs } from "@/lib/pdf-render";
 
 export type ToolId = "merge" | "split" | "edit" | "word";
 export type SplitMode = "extract" | "ranges" | "every" | "each";
@@ -121,6 +122,57 @@ export async function rotatePage(bytes: Uint8Array, index: number, delta = 90): 
   if (!page) return bytes;
   const current = page.getRotation().angle;
   page.setRotation(degrees((((current + delta) % 360) + 360) % 360));
+  return src.save();
+}
+
+export async function cropPage(
+  bytes: Uint8Array,
+  index: number,
+  rect: { nx: number; ny: number; nw: number; nh: number },
+): Promise<Uint8Array> {
+  if (rect.nw < 0.04 || rect.nh < 0.04) throw new Error("Drag a larger area to keep.");
+  const pdfjs = await loadPdfjs();
+  const data = new Uint8Array(bytes.byteLength);
+  data.set(bytes);
+  const js = await pdfjs.getDocument({ data, isEvalSupported: false, useSystemFonts: true }).promise;
+  const src = await PDFDocument.load(bytes);
+  try {
+    const page = src.getPages()[index];
+    const jsPage = await js.getPage(index + 1);
+    if (!page || !jsPage) return bytes;
+    const viewport = jsPage.getViewport({ scale: 1 });
+    const corners = [
+      [rect.nx, rect.ny],
+      [rect.nx + rect.nw, rect.ny],
+      [rect.nx, rect.ny + rect.nh],
+      [rect.nx + rect.nw, rect.ny + rect.nh],
+    ].map(([nx, ny]) => {
+      const point = viewport.convertToPdfPoint(nx * viewport.width, ny * viewport.height);
+      return [Number(point[0]), Number(point[1])] as const;
+    });
+    const xs = corners.map((corner) => corner[0]);
+    const ys = corners.map((corner) => corner[1]);
+    const visible = page.getCropBox();
+    const left = visible.x;
+    const bottom = visible.y;
+    const right = visible.x + visible.width;
+    const top = visible.y + visible.height;
+    const x0 = Math.max(left, Math.min(right, Math.min(...xs)));
+    const y0 = Math.max(bottom, Math.min(top, Math.min(...ys)));
+    const x1 = Math.max(left, Math.min(right, Math.max(...xs)));
+    const y1 = Math.max(bottom, Math.min(top, Math.max(...ys)));
+    const width = x1 - x0;
+    const height = y1 - y0;
+    if (width < 36 || height < 36) throw new Error("That crop is too small.");
+    page.setMediaBox(x0, y0, width, height);
+    page.setCropBox(x0, y0, width, height);
+    page.setBleedBox(x0, y0, width, height);
+    page.setTrimBox(x0, y0, width, height);
+    page.setArtBox(x0, y0, width, height);
+    jsPage.cleanup();
+  } finally {
+    await js.destroy();
+  }
   return src.save();
 }
 
