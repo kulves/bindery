@@ -1100,7 +1100,7 @@ export function EditorView() {
         )}
         {cropMode && (
           <p className="rounded-lg bg-secondary px-3 py-1.5 text-xs text-muted-foreground">
-            Drag the part of this page you want to keep. Everything outside is removed.
+            Drag the area to keep. Turn the handle on top of the box, then click the check.
           </p>
         )}
         {selectMode && !selected && (

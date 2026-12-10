@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Check, GripHorizontal, Trash2 } from "lucide-react";
+import { Check, GripHorizontal, RotateCw, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "@/store/workspace";
 import { extractPageLines, signMetaLines, TEXT_COLORS, TEXT_FILLS, TEXT_FONTS, type HighlightMark, type PagePicture, type PageShape, type ShapeKind, type SignatureStamp, type Stroke, type TextBox, type TextColor, type TextFill, type TextFont, type TextLine } from "@/lib/pdf-text";
@@ -64,7 +64,7 @@ interface PageStageProps {
   onAddShape: (shape: PageShape) => void;
   onPatchShape: (id: string, patch: Partial<PageShape>) => void;
   onRemoveShape: (id: string) => void;
-  onCrop: (rect: { nx: number; ny: number; nw: number; nh: number }) => void;
+  onCrop: (rect: { nx: number; ny: number; nw: number; nh: number; angle: number }) => void;
 }
 
 type Handle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
@@ -167,7 +167,18 @@ export function PageStage({
   const drag = useRef<Drag | null>(null);
   const sweep = useRef<{ nx: number; ny: number } | null>(null);
   const [draft, setDraft] = useState<{ nx: number; ny: number; nw: number; nh: number; reverse: boolean } | null>(null);
+  const [cropFrame, setCropFrame] = useState<{ nx: number; ny: number; nw: number; nh: number; angle: number } | null>(null);
+  const cropDrag = useRef<
+    | { kind: "rotate" }
+    | { kind: "resize"; handle: Handle; nx: number; ny: number; nw: number; nh: number; angle: number; clientX: number; clientY: number }
+    | null
+  >(null);
   const liveStroke = useRef<Array<{ nx: number; ny: number }>>([]);
+
+  useEffect(() => {
+    setCropFrame(null);
+    cropDrag.current = null;
+  }, [cropMode, page, docId]);
   const [livePoints, setLivePoints] = useState<Array<{ nx: number; ny: number }>>([]);
 
   useEffect(() => {
@@ -321,6 +332,45 @@ export function PageStage({
   }
 
   function onStagePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const active = cropDrag.current;
+    if (active && cropFrame) {
+      if (active.kind === "rotate") {
+        const bounds = stageRef.current?.getBoundingClientRect();
+        if (!bounds) return;
+        const cx = bounds.left + (cropFrame.nx + cropFrame.nw / 2) * bounds.width;
+        const cy = bounds.top + (cropFrame.ny + cropFrame.nh / 2) * bounds.height;
+        const angle = (Math.atan2(event.clientX - cx, -(event.clientY - cy)) * 180) / Math.PI;
+        setCropFrame({ ...cropFrame, angle });
+        return;
+      }
+      const bounds = stageRef.current?.getBoundingClientRect();
+      if (!bounds || bounds.width < 1 || bounds.height < 1) return;
+      const dxPx = event.clientX - active.clientX;
+      const dyPx = event.clientY - active.clientY;
+      const rad = (active.angle * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const lx = dxPx * cos + dyPx * sin;
+      const ly = -dxPx * sin + dyPx * cos;
+      const next = resizeBox(
+        {
+          kind: "resize",
+          target: "box",
+          id: "crop",
+          handle: active.handle,
+          ox: 0,
+          oy: 0,
+          nx: active.nx,
+          ny: active.ny,
+          nw: active.nw,
+          nh: active.nh,
+        },
+        lx / bounds.width,
+        ly / bounds.height,
+      );
+      setCropFrame({ ...next, angle: active.angle });
+      return;
+    }
     const origin = sweep.current;
     if (!origin) return;
     const point = pointFromEvent(event);
@@ -337,6 +387,10 @@ export function PageStage({
   }
 
   function onStagePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    if (cropDrag.current) {
+      cropDrag.current = null;
+      return;
+    }
     const origin = sweep.current;
     sweep.current = null;
     setDraft(null);
@@ -351,7 +405,7 @@ export function PageStage({
     if (nw < 0.02 && nh < 0.02) return;
     if (cropMode) {
       if (nw < 0.04 || nh < 0.04) return;
-      onCrop({ nx, ny, nw, nh });
+      setCropFrame({ nx, ny, nw, nh, angle: 0 });
       return;
     }
     if (shapeMode) {
@@ -756,6 +810,90 @@ export function PageStage({
             }}
           />
         ))}
+
+      {cropMode && cropFrame && !draft && (
+        <>
+          <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+            <div
+              className="absolute border-2 border-white"
+              style={{
+                left: `${cropFrame.nx * 100}%`,
+                top: `${cropFrame.ny * 100}%`,
+                width: `${cropFrame.nw * 100}%`,
+                height: `${cropFrame.nh * 100}%`,
+                transform: `rotate(${cropFrame.angle}deg)`,
+                transformOrigin: "center",
+                boxShadow: "0 0 0 9999px rgba(16, 24, 32, 0.55)",
+              }}
+            />
+          </div>
+          <div
+            className="absolute z-20"
+            style={{
+              left: `${cropFrame.nx * 100}%`,
+              top: `${cropFrame.ny * 100}%`,
+              width: `${cropFrame.nw * 100}%`,
+              height: `${cropFrame.nh * 100}%`,
+              transform: `rotate(${cropFrame.angle}deg)`,
+              transformOrigin: "center",
+            }}
+          >
+            <button
+              type="button"
+              aria-label="Rotate crop"
+              title="Rotate"
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                event.preventDefault();
+                stageRef.current?.setPointerCapture(event.pointerId);
+                cropDrag.current = { kind: "rotate" };
+              }}
+              className="absolute -top-8 left-1/2 flex size-7 -translate-x-1/2 cursor-grab items-center justify-center rounded-full bg-card text-foreground shadow-[var(--shadow-border)]"
+            >
+              <RotateCw className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Apply crop"
+              title="Apply crop"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                const frame = cropFrame;
+                setCropFrame(null);
+                onCrop(frame);
+              }}
+              className="absolute -top-8 right-0 flex size-7 items-center justify-center rounded-full bg-primary text-primary-foreground"
+            >
+              <Check className="size-3.5" />
+            </button>
+            {HANDLES.map((handle) => (
+              <button
+                key={handle.id}
+                type="button"
+                aria-label={handle.label}
+                onPointerDown={(event) => {
+                  event.stopPropagation();
+                  event.preventDefault();
+                  stageRef.current?.setPointerCapture(event.pointerId);
+                  cropDrag.current = {
+                    kind: "resize",
+                    handle: handle.id,
+                    nx: cropFrame.nx,
+                    ny: cropFrame.ny,
+                    nw: cropFrame.nw,
+                    nh: cropFrame.nh,
+                    angle: cropFrame.angle,
+                    clientX: event.clientX,
+                    clientY: event.clientY,
+                  };
+                }}
+                className={cn("absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white ring-1 ring-foreground", handle.className)}
+              />
+            ))}
+          </div>
+        </>
+      )}
 
       {highlightMode &&
         lines.map((line) => (

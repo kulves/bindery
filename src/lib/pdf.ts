@@ -128,9 +128,70 @@ export async function rotatePage(bytes: Uint8Array, index: number, delta = 90): 
 export async function cropPage(
   bytes: Uint8Array,
   index: number,
-  rect: { nx: number; ny: number; nw: number; nh: number },
+  rect: { nx: number; ny: number; nw: number; nh: number; angle?: number },
 ): Promise<Uint8Array> {
   if (rect.nw < 0.04 || rect.nh < 0.04) throw new Error("Drag a larger area to keep.");
+  const angle = rect.angle ?? 0;
+  if (Math.abs(angle) < 0.5) return cropPageStraight(bytes, index, rect);
+
+  const pdfjs = await loadPdfjs();
+  const data = new Uint8Array(bytes.byteLength);
+  data.set(bytes);
+  const js = await pdfjs.getDocument({ data, isEvalSupported: false, useSystemFonts: true }).promise;
+  const src = await PDFDocument.load(bytes);
+  try {
+    const jsPage = await js.getPage(index + 1);
+    const donor = await PDFDocument.load(bytes);
+    const donorPage = donor.getPages()[index];
+    if (!jsPage || !donorPage || !src.getPages()[index]) return bytes;
+    const viewport = jsPage.getViewport({ scale: 1 });
+    const toPdf = (vx: number, vy: number) => {
+      const point = viewport.convertToPdfPoint(vx, vy);
+      return { x: Number(point[0]), y: Number(point[1]) };
+    };
+    const theta = (angle * Math.PI) / 180;
+    const cos = Math.cos(theta);
+    const sin = Math.sin(theta);
+    const cx = (rect.nx + rect.nw / 2) * viewport.width;
+    const cy = (rect.ny + rect.nh / 2) * viewport.height;
+    const hw = (rect.nw * viewport.width) / 2;
+    const hh = (rect.nh * viewport.height) / 2;
+    const center = toPdf(cx, cy);
+    const right = toPdf(cx + hw * cos, cy + hw * sin);
+    const down = toPdf(cx - hh * sin, cy + hh * cos);
+    const R = { x: right.x - center.x, y: right.y - center.y };
+    const D = { x: down.x - center.x, y: down.y - center.y };
+    const width = Math.hypot(R.x, R.y) * 2;
+    const height = Math.hypot(D.x, D.y) * 2;
+    if (width < 36 || height < 36) throw new Error("That crop is too small.");
+    const bottomLeft = {
+      x: center.x - R.x + D.x,
+      y: center.y - R.y + D.y,
+    };
+    const media = donorPage.getMediaBox();
+    const phi = -Math.atan2(R.y, R.x);
+    const shifted = rot(phi, { x: bottomLeft.x - media.x, y: bottomLeft.y - media.y });
+    const fresh = src.insertPage(index, [width, height]);
+    fresh.drawRectangle({ x: 0, y: 0, width, height, color: rgb(1, 1, 1) });
+    const embedded = await src.embedPage(donorPage);
+    fresh.drawPage(embedded, {
+      x: -shifted.x,
+      y: -shifted.y,
+      rotate: degrees((phi * 180) / Math.PI),
+    });
+    src.removePage(index + 1);
+    jsPage.cleanup();
+  } finally {
+    await js.destroy();
+  }
+  return src.save();
+}
+
+async function cropPageStraight(
+  bytes: Uint8Array,
+  index: number,
+  rect: { nx: number; ny: number; nw: number; nh: number },
+): Promise<Uint8Array> {
   const pdfjs = await loadPdfjs();
   const data = new Uint8Array(bytes.byteLength);
   data.set(bytes);
@@ -174,6 +235,12 @@ export async function cropPage(
     await js.destroy();
   }
   return src.save();
+}
+
+function rot(phi: number, point: { x: number; y: number }) {
+  const cos = Math.cos(phi);
+  const sin = Math.sin(phi);
+  return { x: cos * point.x - sin * point.y, y: sin * point.x + cos * point.y };
 }
 
 export async function insertBlankPage(bytes: Uint8Array, afterIndex: number): Promise<Uint8Array> {
